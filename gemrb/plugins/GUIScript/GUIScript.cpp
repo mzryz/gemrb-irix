@@ -1087,9 +1087,11 @@ static PyObject* GemRB_View_AddAlias(PyObject* self, PyObject* args)
 	char* cstr = nullptr;
 	// default to the lowest valid value (since its optional and we often only want 1 control per alias)
 	// the exception being for creating groups such as the GAMEGUI windows for quickly hiding/showing the entire group
-	ScriptingId controlId = 0;
+	// not ScriptingId with "l": long has only 32 bits on some systems
+	unsigned long long aliasId = 0;
 	int overwrite = false;
-	PARSE_ARGS(args, "Os|li", &self, &cstr, &controlId, &overwrite);
+	PARSE_ARGS(args, "Os|Ki", &self, &cstr, &aliasId, &overwrite);
+	const ScriptingId controlId = aliasId;
 
 	const ScriptingGroup_t group = ScriptingGroup_t(cstr);
 	View* view = GetView<View>(self);
@@ -3052,8 +3054,9 @@ works only after a LoadGame().\n\
 
 static PyObject* GemRB_GameSetProtagonistMode(PyObject* /*self*/, PyObject* args)
 {
-	ProtagonistMode mode = ProtagonistMode::Yes;
-	PARSE_ARGS(args, "B", &mode);
+	unsigned char modeArg = 0;
+	PARSE_ARGS(args, "B", &modeArg);
+	const auto mode = static_cast<ProtagonistMode>(modeArg);
 
 	GET_GAME();
 
