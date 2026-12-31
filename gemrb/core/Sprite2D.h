@@ -77,6 +77,9 @@ protected:
 
 	PixelFormat format;
 	uint16_t pitch = 0;
+	uint32_t contentId = NextContentId();
+
+	static uint32_t NextContentId() noexcept;
 
 	virtual void UpdatePalette() noexcept {};
 	virtual void UpdateColorKey() noexcept {};
@@ -97,6 +100,8 @@ public:
 	bool IsPixelTransparent(const Point& p) const noexcept;
 
 	uint16_t GetPitch() const noexcept { return pitch; }
+	// never the same for different pixels, so drivers can keep prepared copies
+	uint32_t ContentId() const noexcept { return contentId; }
 
 	virtual const void* LockSprite() const;
 	virtual void* LockSprite();

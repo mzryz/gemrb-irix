@@ -88,6 +88,7 @@ void SDLSurfaceSprite2D::UnlockSprite()
 void SDLSurfaceSprite2D::Invalidate() noexcept
 {
 	surfaceInvalidated = true;
+	contentId = NextContentId();
 }
 
 void SDLSurfaceSprite2D::UpdateColorKey() noexcept
@@ -134,6 +135,7 @@ bool SDLSurfaceSprite2D::ConvertFormatTo(const PixelFormat& tofmt) noexcept
 			}
 			freePixels = false;
 			surface = ns;
+			contentId = NextContentId();
 			format = PixelFormatForSurface(ns);
 			if (ns->format->palette) {
 				UpdatePaletteForSurface(*format.palette);

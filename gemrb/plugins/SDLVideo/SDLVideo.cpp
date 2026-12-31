@@ -9,6 +9,8 @@
 
 #include "Video/RLE.h"
 
+#include <thread>
+
 using namespace GemRB;
 
 SDLVideoDriver::~SDLVideoDriver(void)
@@ -377,6 +379,20 @@ void SDLVideoDriver::BlitGameSprite(const Holder<Sprite2D>& spr, const Point& p,
 	Region srect(Point(0, 0), spr->Frame.size);
 	Region drect = Region(p - spr->Frame.origin, spr->Frame.size);
 	BlitSpriteClipped(spr, std::move(srect), drect, flags, &tint);
+}
+
+void SDLVideoDriver::Wait(uint32_t w)
+{
+#ifdef __sgi
+	// IRIX only wakes programs every 10 ms, so sleeping takes up to 10 ms longer
+	// than asked for. Sleep for less and pass the rest actively.
+	constexpr uint32_t STEP = 11;
+	const uint32_t start = SDL_GetTicks();
+	if (w > STEP) SDL_Delay(w - STEP);
+	while (SDL_GetTicks() - start < w) std::this_thread::yield();
+#else
+	SDL_Delay(w);
+#endif
 }
 
 Region SDLVideoDriver::CurrentRenderClip() const

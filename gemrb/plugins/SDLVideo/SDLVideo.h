@@ -87,7 +87,7 @@ protected:
 	int PollEvents() override;
 	/* used to process the SDL events dequeued by PollEvents or an arbitrary event from another source.*/
 	virtual int ProcessEvent(const SDL_Event& event);
-	void Wait(uint32_t w) override { SDL_Delay(w); }
+	void Wait(uint32_t w) override;
 
 private:
 	virtual int CreateSDLDisplay(const char* title, bool vsync) = 0;

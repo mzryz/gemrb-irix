@@ -734,6 +734,9 @@ bool SDL12VideoDriver::TouchInputEnabled()
 
 #include "plugindef.h"
 
+#include "GL11Video.h"
+
 GEMRB_PLUGIN(0xDBAAB50, "SDL1 Video Driver")
 PLUGIN_DRIVER(SDL12VideoDriver, "sdl")
+PLUGIN_DRIVER(GL11VideoDriver, "gl")
 END_PLUGIN()

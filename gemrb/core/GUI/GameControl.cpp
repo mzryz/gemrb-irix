@@ -580,6 +580,8 @@ void GameControl::DrawSelf(const Region& screen, const Region& /*clip*/)
 	Map* area = game->GetCurrentArea();
 	if (!area) return;
 
+	VideoDriver->RestartDrawingBuffer();
+
 	OutlineInfoPoints();
 	OutlineDoors();
 	OutlineContainers();

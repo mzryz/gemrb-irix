@@ -64,6 +64,12 @@ Sprite2D::~Sprite2D() noexcept
 	}
 }
 
+uint32_t Sprite2D::NextContentId() noexcept
+{
+	static uint32_t lastId = 0;
+	return ++lastId;
+}
+
 Color Sprite2D::GetPixel(const Point& p) const noexcept
 {
 	if (Region(0, 0, Frame.w, Frame.h).PointInside(p)) {
@@ -117,6 +123,7 @@ void Sprite2D::SetPalette(const Holder<Palette>& pal)
 void Sprite2D::SetColorKey(colorkey_t key)
 {
 	format.ColorKey = key;
+	contentId = NextContentId();
 	UpdateColorKey();
 }
 
