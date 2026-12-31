@@ -290,6 +290,9 @@ void SDLSoundStreamSourceHandle::Stop()
 	fillWait = false;
 	{
 		std::lock_guard<std::mutex> lock { MixCallbackState::mutex };
+		// a newer stream may have taken over already, eg. when one movie follows
+		// another; without its callback it would wait forever in Feed
+		if (MixCallbackState::handle != this) return;
 		MixCallbackState::handle = nullptr;
 	}
 	Mix_HaltMusic();
