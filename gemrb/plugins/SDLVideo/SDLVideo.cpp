@@ -416,20 +416,17 @@ void SDLVideoDriver::BlitSpriteClipped(const Holder<Sprite2D>& spr, Region src, 
 #endif
 	// FIXME?: srect isn't verified
 	Region dclipped = ClippedDrawingRect(dst);
-	int trim = dst.h - dclipped.h;
-	if (trim) {
-		src.h -= trim;
-		if (dclipped.y > dst.y) { // top clipped
-			src.y += trim;
-		} // already have appropriate y for bottom clip
-	}
-	trim = dst.w - dclipped.w;
-	if (trim) {
-		src.w -= trim;
-		if (dclipped.x > dst.x) { // left clipped
-			src.x += trim;
-		}
-	} // already have appropriate y for right clip
+	// what's cut off at the left of a mirrored sprite is its right side
+	const bool mirrorX = bool((flags ^ spr->renderFlags) & BlitFlags::MIRRORX);
+	const bool mirrorY = bool((flags ^ spr->renderFlags) & BlitFlags::MIRRORY);
+	const int cutLeft = dclipped.x - dst.x;
+	const int cutTop = dclipped.y - dst.y;
+	const int cutRight = dst.w - dclipped.w - cutLeft;
+	const int cutBottom = dst.h - dclipped.h - cutTop;
+	src.x += mirrorX ? cutRight : cutLeft;
+	src.y += mirrorY ? cutBottom : cutTop;
+	src.w -= cutLeft + cutRight;
+	src.h -= cutTop + cutBottom;
 
 	if (dclipped.size.IsInvalid() || src.size.IsInvalid()) {
 		return;
