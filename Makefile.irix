@@ -1,0 +1,27 @@
+# SDL_mixer 1.2 for GemRB on IRIX, without configure. Needs GNU make and the
+# SDL 1.2 beside it. Only WAV files: GemRB decodes all sound and music itself.
+#
+#   gmake -f Makefile.irix                      SGUG's GCC
+#   make -f Makefile.irix                       on Linux, for tests
+
+OS := $(shell uname -s | sed 's/IRIX64/IRIX/')
+ifeq ($(OS),IRIX)
+  ifeq ($(origin CC),default)
+    CC := /usr/sgug/bin/gcc
+  endif
+  ARCH := -mips4 -mtune=r10000
+endif
+B   ?= build/$(OS)-gcc
+SDL ?= ../sdl12
+CFLAGS := -O2 -std=gnu89 -fno-strict-aliasing -fPIC -w $(ARCH)
+DEFS := -I. -I$(SDL)/include -D_REENTRANT -DWAV_MUSIC
+OBJ := $(addprefix $(B)/, mixer.o music.o effect_position.o effect_stereoreverse.o \
+  effects_internal.o load_aiff.o load_voc.o wavestream.o)
+
+$(B)/libSDL_mixer-1.2.so.0: $(OBJ)
+	$(CC) $(CFLAGS) -shared -Wl,-soname,libSDL_mixer-1.2.so.0 -o $@ $(OBJ) -L$(SDL)/$(B) -lSDL -lm
+	ln -sf libSDL_mixer-1.2.so.0 $(B)/libSDL_mixer.so
+
+$(B)/%.o: %.c Makefile.irix
+	@mkdir -p $(B)
+	$(CC) $(CFLAGS) $(DEFS) -c -o $@ $<
