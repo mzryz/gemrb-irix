@@ -383,6 +383,12 @@ MVEPlayer::FrameResult MVEPlayer::QueueAudio(bool silence, uint16_t size)
 			if (str->Read(audioLoadBuffer.data(), audioSize) < audioSize) {
 				return FrameResult::ERROR;
 			}
+			// raw samples are little endian
+			if (IsBigEndian() && audioFormat.bits == 16) {
+				for (size_t i = 0; i + 1 < audioSize; i += 2) {
+					std::swap(audioLoadBuffer[i], audioLoadBuffer[i + 1]);
+				}
+			}
 		}
 	}
 

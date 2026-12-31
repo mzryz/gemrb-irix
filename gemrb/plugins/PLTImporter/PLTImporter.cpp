@@ -47,23 +47,22 @@ Holder<Sprite2D> PLTImporter::GetSprite2D(unsigned int type, ieDword paletteInde
 	Palettes[shadow].fill(Color(0, 0, 0, 255));
 	const unsigned char shadowAlpha = core->GetDictionary().Get("Translucent Shadows", 0) ? 128 : 255;
 
-	unsigned char* p = (unsigned char*) malloc(Width * Height * 4);
-	unsigned char* dest = p;
+	// whole pixels, so that they match the masks below for any byte order
+	uint32_t* p = static_cast<uint32_t*>(malloc(Width * Height * 4));
+	uint32_t* dest = p;
 	const unsigned char* src = nullptr;
 	for (int y = Height - 1; y >= 0; y--) {
 		src = (unsigned char*) pixels + (y * Width * 2);
 		for (unsigned int x = 0; x < Width; x++) {
 			unsigned char intensity = *src++;
 			unsigned char palindex = *src++;
-			*dest++ = Palettes[palindex][intensity].b;
-			*dest++ = Palettes[palindex][intensity].g;
-			*dest++ = Palettes[palindex][intensity].r;
+			const Color& c = Palettes[palindex][intensity];
+			uint32_t alpha = 0xff;
 			if (intensity == 0xff)
-				*dest++ = 0x00;
+				alpha = 0;
 			else if (palindex == shadow)
-				*dest++ = shadowAlpha;
-			else
-				*dest++ = 0xff;
+				alpha = shadowAlpha;
+			*dest++ = (alpha << 24) | (uint32_t(c.r) << 16) | (uint32_t(c.g) << 8) | c.b;
 		}
 	}
 	constexpr uint32_t red_mask = 0x00ff0000;

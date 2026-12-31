@@ -150,8 +150,11 @@ bool BMPImporter::Import(DataStream* str)
 			dest -= size.w;
 			// masks -> (A)BGR
 			for (int j = 0; j < size.w; ++j) {
-				uint32_t pixelValue = (isV3or5 ? ((src[j] & aMask) >> aNormShift) : 0xFF) << 24;
-				dest[j] = pixelValue | (((src[j] & bMask) >> bNormShift) << 16) | (((src[j] & gMask) >> gNormShift) << 8) | ((src[j] & rMask) >> rNormShift);
+				// the file is little endian
+				const uint8_t* bytes = reinterpret_cast<const uint8_t*>(src + j);
+				const uint32_t in = bytes[0] | (bytes[1] << 8) | (bytes[2] << 16) | (uint32_t(bytes[3]) << 24);
+				uint32_t pixelValue = (isV3or5 ? ((in & aMask) >> aNormShift) : 0xFF) << 24;
+				dest[j] = pixelValue | (((in & bMask) >> bNormShift) << 16) | (((in & gMask) >> gNormShift) << 8) | ((in & rMask) >> rNormShift);
 			}
 			src += PaddedRowLength / 4;
 		}

@@ -150,10 +150,12 @@ Holder<Sprite2D> PNGImporter::GetSprite2D()
 		PixelFormat fmt = PixelFormat::Paletted8Bit(std::move(pal), (ck >= 0), ck);
 		spr = VideoDriver->CreateSprite(Region(0, 0, size.w, size.h), buffer, fmt);
 	} else {
-		constexpr ieDword blue_mask = 0x00ff0000;
-		constexpr ieDword green_mask = 0x0000ff00;
-		constexpr ieDword red_mask = 0x000000ff;
-		constexpr ieDword alpha_mask = 0xff000000;
+		// libpng delivers the bytes R, G, B, A
+		const bool bigEndian = IsBigEndian();
+		const ieDword blue_mask = bigEndian ? 0x0000ff00 : 0x00ff0000;
+		const ieDword green_mask = bigEndian ? 0x00ff0000 : 0x0000ff00;
+		const ieDword red_mask = bigEndian ? 0xff000000 : 0x000000ff;
+		const ieDword alpha_mask = bigEndian ? 0x000000ff : 0xff000000;
 		static const PixelFormat fmt(4, red_mask, green_mask, blue_mask, alpha_mask);
 		spr = VideoDriver->CreateSprite(Region(0, 0, size.w, size.h),
 						buffer, fmt);

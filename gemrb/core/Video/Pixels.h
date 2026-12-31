@@ -86,7 +86,8 @@ struct GEM_EXPORT PixelFormat {
 
 #pragma pack(push, 1)
 struct GEM_EXPORT Pixel24Bit {
-#if SDL_BYTEORDER == SDL_LIL_ENDIAN
+// SDL's constants aren't known everywhere this is included
+#if __BYTE_ORDER__ != __ORDER_BIG_ENDIAN__
 	uint8_t r;
 	uint8_t g;
 	uint8_t b;
