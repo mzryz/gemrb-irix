@@ -14,7 +14,10 @@
 
 #include <cerrno>
 #include <cstring>
+#include <ctime>
+#include <mutex>
 #include <sys/stat.h>
+#include <unordered_map>
 
 #ifdef WIN32
 	// that's a workaround to live with `NOUSER` in `win32def.h`
@@ -304,11 +307,58 @@ void PathAppend(path_t& target, const path_t& name)
 	target.append(name.begin(), name.end());
 }
 
+static std::string LowerCase(std::string text)
+{
+	for (char& c : text) {
+		if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+	}
+	return text;
+}
+
+// Folder contents, remembered because ResolveCase asks for them again for every
+// file that isn't there. A folder is read again when its modification time has
+// changed. That only counts seconds, so a listing is trusted once it was read a
+// few seconds after the change was noticed (by our clock, a server's may differ).
+struct DirListing {
+	time_t modified = 0;
+	time_t noticed = 0;
+	time_t readAt = 0;
+	std::unordered_map<std::string, path_t> names; // by lower case name
+};
+
 static bool FindMatchInDir(const char* dir, MutableStringView item)
 {
 	// this is specifically designed over a UTF-8 default, so most things except Win
 	bool multibyteCheck =
 		std::any_of(item.begin(), item.end(), [](char c) { return c < 0; });
+
+	struct stat st;
+	if (!multibyteCheck && *dir && stat(dir, &st) == 0) {
+		static std::unordered_map<std::string, DirListing> listings;
+		static std::mutex lock;
+
+		std::lock_guard<std::mutex> guard(lock);
+		DirListing& listing = listings[dir];
+		const time_t now = time(nullptr);
+		if (listing.readAt == 0 || listing.modified != st.st_mtime) {
+			listing.modified = st.st_mtime;
+			listing.noticed = now;
+			listing.readAt = 0;
+		}
+		if (listing.readAt == 0 || listing.readAt - listing.noticed < 3) {
+			listing.names.clear();
+			listing.readAt = now;
+			for (DirectoryIterator dirit(dir); dirit; ++dirit) {
+				const path_t name = dirit.GetName();
+				listing.names.emplace(LowerCase(name), name); // the first one counts
+			}
+		}
+
+		const auto match = listing.names.find(LowerCase(item.c_str()));
+		if (match == listing.names.end()) return false;
+		std::copy(match->second.begin(), match->second.end(), item.begin());
+		return true;
+	}
 
 	for (DirectoryIterator dirit(dir); dirit; ++dirit) {
 		const path_t& name = dirit.GetName();
@@ -375,6 +425,11 @@ path_t& ResolveCase(path_t& filePath)
 	size_t nextItem = filePath.find_first_of(PathDelimiter, 1);
 	if (nextItem != path_t::npos) {
 		MutableStringView msv(filePath);
+		// usually only the file is missing, so there is no need to check every folder above
+		const size_t lastItem = filePath.find_last_of(PathDelimiter);
+		if (lastItem > nextItem && DirExists(StringView(filePath.c_str(), lastItem))) {
+			nextItem = lastItem + 1;
+		}
 		ResolveCase(msv, nextItem);
 	} else if (!DirExists(filePath)) { // filePath is a single component
 		// FIXME: we ignore the return value, so this looks like a noop

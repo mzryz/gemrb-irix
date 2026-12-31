@@ -110,6 +110,9 @@ AutoTable GameData::LoadTable(const ResRef& tableRef, bool silent)
 	if (tables.count(tableRef)) {
 		return tables.at(tableRef);
 	}
+	if (silent && missingTables.count(tableRef)) {
+		return nullptr;
+	}
 
 	PluginHolder<TableMgr> tm = MakePluginHolder<TableMgr>(IE_2DA_CLASS_ID);
 	if (!tm) {
@@ -118,6 +121,8 @@ AutoTable GameData::LoadTable(const ResRef& tableRef, bool silent)
 
 	DataStream* str = GetResourceStream(tableRef, IE_2DA_CLASS_ID, silent);
 	if (!str) {
+		// before that, the data folders may not all be known
+		if (core->GetGame()) missingTables[tableRef] = true;
 		return nullptr;
 	}
 

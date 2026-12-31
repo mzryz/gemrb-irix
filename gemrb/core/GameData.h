@@ -238,6 +238,7 @@ private:
 	ResRefMap<Holder<Palette>> PaletteCache;
 	Factory factory;
 	ResRefMap<AutoTable> tables;
+	ResRefMap<bool> missingTables; // so optional ones aren't searched again and again
 	using StoreMap = ResRefMap<Store*>;
 	StoreMap stores;
 	std::map<size_t, std::vector<ResRef>> ItemSounds;

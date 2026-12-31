@@ -2996,7 +2996,7 @@ void Map::FillExplored(bool explored)
 
 bool Map::ExploreTile(const FogPoint& fogP, bool fogOnly)
 {
-	const Size fogSize = FogMapSize();
+	const Size fogSize = ExploredBitmap.GetSize(); // same as FogMapSize
 	if (!fogSize.PointInside(fogP)) {
 		return false;
 	}

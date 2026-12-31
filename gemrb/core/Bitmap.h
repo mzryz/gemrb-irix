@@ -61,14 +61,12 @@ public:
 
 	BitProxy operator[](int i) noexcept
 	{
-		div_t res = std::div(i, 8);
-		return BitProxy(storage[res.quot], res.rem);
+		return BitProxy(storage[unsigned(i) >> 3], unsigned(i) & 7);
 	}
 
 	bool operator[](int i) const noexcept
 	{
-		div_t res = std::div(i, 8);
-		return storage[res.quot] & (1 << res.rem);
+		return storage[unsigned(i) >> 3] & (1 << (unsigned(i) & 7));
 	}
 
 	BitProxy operator[](const BasePoint& p) noexcept
