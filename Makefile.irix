@@ -1,0 +1,57 @@
+# SDL 1.2 for IRIX without configure. Needs GNU make.
+#
+#   gmake -f Makefile.irix                      MIPSpro
+#   gmake -f Makefile.irix CC=/usr/sgug/bin/gcc GCC
+#   make -f Makefile.irix                       on Linux, for tests
+#
+# The library is $(B)/libSDL-1.2.so.1. With V=1 it shows the full commands.
+
+OS := $(shell uname -s | sed 's/IRIX64/IRIX/')
+ifeq ($(OS),IRIX)
+  ifeq ($(origin CC),default)
+    CC := /usr/bin/c99
+  endif
+endif
+GCC := $(findstring gcc,$(notdir $(CC))$(if $(filter Linux,$(OS)),gcc))
+B   ?= build/$(OS)-$(if $(GCC),gcc,mipspro)
+Q   := $(if $(filter 1,$(V)),,@)
+
+comma := ,
+DEFS := -Iinclude -D_REENTRANT
+ifeq ($(OS),IRIX)
+  XLIBS := /usr/lib32/libXsgivc.so /usr/lib32/libXext.so /usr/lib32/libX11.so -laudio
+  DEFS  += -DXTHREADS -D_SGI_MP_SOURCE
+  # programs built with libtool and MIPSpro want libSDL-1.2.so.1 in version
+  # sgi1.4; GNU ld doesn't know such versions
+  SOFLAGS := -Wl,-soname,libSDL-1.2.so.1 $(if $(GCC),,-Wl$(comma)-set_version$(comma)sgi1.3:sgi1.2:sgi1.1:sgi1.0:sgi1.4)
+else
+  XLIBS := -lXext -lX11
+  SOFLAGS := -Wl,-soname,libSDL-1.2.so.1
+endif
+ifneq ($(GCC),)
+  CFLAGS := -O2 -std=gnu89 -fno-strict-aliasing -fPIC -w $(if $(filter IRIX,$(OS)),-mips4 -mtune=r10000)
+else
+  CFLAGS := -n32 -mips4 -r12000 -O2 -OPT:alias=any -signed -woff 1185,1171,3604,1174,1552,1164
+endif
+
+SRC := $(wildcard $(addsuffix /*.c, src src/audio src/audio/disk $(if $(filter IRIX,$(OS)),src/audio/dmedia) \
+  src/audio/dummy src/cdrom src/cdrom/dummy src/cpuinfo src/events src/file src/joystick \
+  src/joystick/dummy src/loadso/dlopen src/stdlib src/timer src/timer/unix \
+  src/video src/video/dummy src/video/x11)) \
+  $(addprefix src/thread/, SDL_thread.c pthread/SDL_syscond.c pthread/SDL_sysmutex.c \
+  pthread/SDL_syssem.c pthread/SDL_systhread.c)
+OBJ := $(SRC:%.c=$(B)/%.o)
+
+$(B)/libSDL-1.2.so.1: $(OBJ)
+	@echo "LD $@"
+	$(Q)$(CC) $(CFLAGS) -shared $(SOFLAGS) -o $@ $(OBJ) $(XLIBS) $(if $(filter Linux,$(OS)),-ldl) -lpthread -lm
+	$(Q)ln -sf libSDL-1.2.so.1 $(B)/libSDL.so
+
+$(B)/%.o: %.c Makefile.irix $(wildcard include/*.h src/video/x11/*.h)
+	@mkdir -p $(@D)
+	@echo "CC $<"
+	$(Q)$(CC) $(CFLAGS) $(DEFS) -c -o $@ $<
+
+clean:
+	rm -rf $(B)
+.PHONY: clean

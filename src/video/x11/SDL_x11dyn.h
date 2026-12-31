@@ -49,6 +49,12 @@
 #include <X11/extensions/Xrandr.h>
 #endif
 
+/* IRIX's own libX11 has no Xutf8 functions, whatever other X11 headers promise.
+   Without this every key press jumps to a function that doesn't exist. */
+#ifdef __sgi
+#undef X_HAVE_UTF8_STRING
+#endif
+
 /*
  * When using the "dynamic X11" functionality, we duplicate all the Xlib
  *  symbols that would be referenced by SDL inside of SDL itself.

@@ -1034,11 +1034,35 @@ void SDL_UpdateRect(SDL_Surface *screen, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 		SDL_UpdateRects(screen, 1, &rect);
 	}
 }
+/* SDL_VIDEO_FPS=1 prints how many times a second the screen was updated */
+static void SDL_CountUpdates(void)
+{
+	static int on = -1, frames, seconds;
+	static Uint32 last;
+	Uint32 now;
+
+	if ( on < 0 ) {
+		on = (SDL_getenv("SDL_VIDEO_FPS") != NULL);
+		last = SDL_GetTicks();
+	}
+	if ( !on ) return;
+	++frames;
+	now = SDL_GetTicks();
+	if ( now - last >= 1000 ) {
+		seconds += (now - last + 500) / 1000;
+		fprintf(stderr, "FPS %d %.1f\n", seconds, frames * 1000.0 / (now - last));
+		last = now;
+		frames = 0;
+	}
+}
+
 void SDL_UpdateRects (SDL_Surface *screen, int numrects, SDL_Rect *rects)
 {
 	int i;
 	SDL_VideoDevice *video = current_video;
 	SDL_VideoDevice *this = current_video;
+
+	SDL_CountUpdates();
 
 	if ( (screen->flags & (SDL_OPENGL | SDL_OPENGLBLIT)) == SDL_OPENGL ) {
 		SDL_SetError("OpenGL active, use SDL_GL_SwapBuffers()");
@@ -1534,6 +1558,7 @@ void SDL_GL_SwapBuffers(void)
 	SDL_VideoDevice *this = current_video;
 
 	if ( video->screen->flags & SDL_OPENGL ) {
+		SDL_CountUpdates();
 		video->GL_SwapBuffers(this);
 	} else {
 		SDL_SetError("OpenGL video mode has not been set");

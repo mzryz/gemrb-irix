@@ -32,6 +32,11 @@
 #include "SDL_x11wm_c.h"
 #include "SDL_x11modes_c.h"
 #include "SDL_x11image_c.h"
+#if SDL_VIDEO_DRIVER_X11_SGIVC
+#include "SDL_x11sgivc.h"
+
+static int use_sgivc;
+#endif
 
 /*#define X11MODES_DEBUG*/
 
@@ -117,6 +122,29 @@ static void get_real_resolution(_THIS, int* w, int* h);
 
 static void set_best_resolution(_THIS, int width, int height)
 {
+#if SDL_VIDEO_DRIVER_X11_SGIVC
+    if ( use_sgivc && SDL_modelist ) {
+        int i, best = -1;
+
+        /* the smallest one that is big enough */
+        for ( i = 0; SDL_modelist[i]; ++i ) {
+            if ( SDL_modelist[i]->w < width || SDL_modelist[i]->h < height ) {
+                continue;
+            }
+            if ( best < 0 ||
+                 SDL_modelist[i]->w * SDL_modelist[i]->h <
+                 SDL_modelist[best]->w * SDL_modelist[best]->h ) {
+                best = i;
+            }
+        }
+        if ( best >= 0 ) {
+            SGIVC_Set(SDL_Display, SDL_Screen,
+                      SDL_modelist[best]->w, SDL_modelist[best]->h);
+        }
+        return;
+    }
+#endif /* SDL_VIDEO_DRIVER_X11_SGIVC */
+
 #if SDL_VIDEO_DRIVER_X11_VIDMODE
     if ( use_vidmode ) {
         SDL_NAME(XF86VidModeModeLine) mode;
@@ -249,6 +277,12 @@ static void set_best_resolution(_THIS, int width, int height)
 
 static void get_real_resolution(_THIS, int* w, int* h)
 {
+#if SDL_VIDEO_DRIVER_X11_SGIVC
+    if ( use_sgivc && SGIVC_GetSize(SDL_Display, SDL_Screen, w, h) ) {
+        return;
+    }
+#endif /* SDL_VIDEO_DRIVER_X11_SGIVC */
+
 #if SDL_VIDEO_DRIVER_X11_XME
     if ( use_xme ) {
         int ractive;
@@ -839,6 +873,57 @@ int X11_GetVideoModes(_THIS)
         XFree(pf);
     }
 
+#if SDL_VIDEO_DRIVER_X11_SGIVC
+    use_sgivc = 0;
+    if ( SDL_modelist == NULL && SGIVC_Check(SDL_Display, SDL_Screen) ) {
+        const SGIVC_Format *list;
+        int count, j, w, h;
+
+        list = SGIVC_List(SDL_Display, SDL_Screen, &count);
+        SDL_modelist = (SDL_Rect **)SDL_malloc((count+2)*sizeof(SDL_Rect *));
+        if ( !SDL_modelist ) {
+            SDL_OutOfMemory();
+            return -1;
+        }
+        /* The desktop's own size and the smaller ones, each size once and
+           the biggest first, as SDL expects. i = -1 is the desktop. */
+        n = 0;
+        for ( i = -1; i < count; ++i ) {
+            SDL_Rect *mode;
+
+            w = i < 0 ? screen_w : list[i].width;
+            h = i < 0 ? screen_h : list[i].height;
+            if ( w > screen_w || h > screen_h ) {
+                continue;
+            }
+            for ( j = 0; j < n; ++j ) {
+                if ( SDL_modelist[j]->w == w && SDL_modelist[j]->h == h ) {
+                    break;
+                }
+            }
+            if ( j < n ) {
+                continue;
+            }
+            mode = (SDL_Rect *)SDL_malloc(sizeof(SDL_Rect));
+            if ( !mode ) {
+                break;
+            }
+            mode->x = 0;
+            mode->y = 0;
+            mode->w = w;
+            mode->h = h;
+            for ( j = n; j > 0 && (SDL_modelist[j-1]->w < w ||
+                      (SDL_modelist[j-1]->w == w && SDL_modelist[j-1]->h < h)); --j ) {
+                SDL_modelist[j] = SDL_modelist[j-1];
+            }
+            SDL_modelist[j] = mode;
+            ++n;
+        }
+        SDL_modelist[n] = NULL;
+        use_sgivc = 1;
+    }
+#endif /* SDL_VIDEO_DRIVER_X11_SGIVC */
+
     if ( SDL_modelist == NULL ) {
         SDL_modelist = (SDL_Rect **)SDL_malloc((1+1)*sizeof(SDL_Rect *));
         if ( !SDL_modelist ) {
@@ -1084,6 +1169,12 @@ int X11_LeaveFullScreen(_THIS)
 {
     if ( currently_fullscreen ) {
         XReparentWindow(SDL_Display, SDL_Window, WMwindow, 0, 0);
+#if SDL_VIDEO_DRIVER_X11_SGIVC
+        if ( use_sgivc ) {
+            SGIVC_Restore(SDL_Display, SDL_Screen);
+        }
+#endif
+
 #if SDL_VIDEO_DRIVER_X11_VIDMODE
         if ( use_vidmode ) {
             restore_mode(this);
