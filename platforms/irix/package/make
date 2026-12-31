@@ -1,0 +1,47 @@
+#!/bin/ksh
+# platforms/irix/package/make: makes build-irix/gemrb-VERSION-irix.tardist from the
+# files that platforms/irix/build left in build-irix/stage. Needs SGI's inst_dev.
+# Raise both numbers for each package that others get.
+V=0.9.6.1beta3; NUM=92
+umask 022; I=`dirname $0`/..; I=`cd $I && pwd`; O=$I/../../build-irix; cd $O || exit 1; O=`pwd`
+[ -f stage/gemrb ] || { echo "run platforms/irix/build first"; exit 1; }
+G=usr/local/games/gemrb; A="root sys"; B=gemrb.sw.base; NS="nostrip norqs"; T=usr/lib/filetype
+cp $I/package/gemrb-launcher start.sh; cp $I/launcher/gemrb-launcher.fti $I/launcher/gemrb-launcher.ftr .
+rm -rf made; mkdir made
+R="cd \$rbase/$T; make -u > /dev/null 2>&1"
+{ for d in usr/local usr/local/bin usr/local/games $G usr/lib/desktop/iconcatalog/pages/C/Games; do echo "d 0755 $A $d - $B"; done
+cd stage; find . -type d | sed 's,^\./,,' | grep -v '^\.$' | while read d; do echo "d 0755 $A $G/$d - $B"; done
+find . -type f | sed 's,^\./,,' | while read f; do
+	case $f in
+	gemrb|gemrb-launcher|lib/*|plugins/*|python/lib-dynload/*) echo "f 0755 $A $G/$f stage/$f $B $NS" ;;
+	*) echo "f 0644 $A $G/$f stage/$f $B" ;;
+	esac
+done; cd ..
+echo "f 0755 $A usr/local/bin/gemrb-launcher start.sh $B"
+echo "f 0644 $A $T/install/iconlib/gemrb-launcher.fti gemrb-launcher.fti $B"
+echo "f 0644 $A $T/install/gemrb-launcher.ftr gemrb-launcher.ftr $B exitop(\"$R\") removeop(\"$R\")"
+echo "l 0777 $A usr/lib/desktop/iconcatalog/pages/C/Games/GemRB - $B symval(/usr/local/bin/gemrb-launcher)"
+} | LC_ALL=C /usr/sgug/bin/sort -k 5,5 > gemrb.idb
+# nothing may name the folders of whoever built it
+bad=`find stage gemrb.idb -type f | xargs /usr/sgug/bin/grep -laiF "$HOME"`
+[ -z "$bad" ] || { echo "These name $HOME:"; echo "$bad" | head -20; exit 1; }
+cat > gemrb.spec <<X
+product gemrb
+	id "GemRB $V, engine for Baldur's Gate and Icewind Dale"
+	image sw
+		id "GemRB $V Software"
+		version $NUM
+		order 9999
+		subsys base default
+			id "GemRB $V Program"
+			replaces self
+			exp "gemrb.sw.base"
+		endsubsys
+	endimage
+endproduct
+X
+PATH=/usr/sbin:/usr/bsd:/sbin:/usr/bin:/bin; export PATH
+gendist -v -dist made -sbase . -idb gemrb.idb -spec gemrb.spec > gendist.log 2>&1
+if [ $? -ne 0 -o ! -f made/gemrb.sw ]; then echo "PACKAGE FAILED"; tail -20 gendist.log; exit 1; fi
+cd made && /usr/sgug/bin/tar --format=ustar --owner=root --group=sys -cf ../gemrb-$V-irix.tardist gemrb gemrb.idb gemrb.sw || exit 1
+chmod 644 ../gemrb-$V-irix.tardist; echo "PACKAGE OK: $O/gemrb-$V-irix.tardist"

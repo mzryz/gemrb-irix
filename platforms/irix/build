@@ -1,0 +1,62 @@
+#!/bin/ksh
+# platforms/irix/build: compiles SDL, SDL_mixer, GemRB and the launcher on IRIX 6.5 with
+# SGUG-RSE's GCC, then puts together build-irix/stage, the contents of the package.
+#
+# The branches irix-sdl12 and irix-mixer12 have to be in the folders sdl12 and mixer12
+# beside this one, see README.md. It takes hours; JOBS=2 uses two processors.
+# Run it again to continue, or after a change.
+umask 022
+cd `dirname $0`/../.. || exit 1
+R=`pwd`; TOP=`dirname $R`; O=$R/build-irix; I=$R/platforms/irix; PKG=/usr/local/games/gemrb
+PATH=/usr/sgug/bin:/usr/sbin:/usr/bsd:/usr/bin:/sbin:/bin; export PATH
+J=-j${JOBS:-1}; GCC=/usr/sgug/bin/gcc
+fail() { echo "FAILED: $1"; exit 1; }
+[ -f $TOP/sdl12/Makefile.irix ] && [ -f $TOP/mixer12/Makefile.irix ] || fail "sdl12 and mixer12 aren't in $TOP"
+mkdir -p $O/cmake $O/launcher || exit 1
+
+echo "== SDL"
+gmake $J -C $TOP/sdl12 -f Makefile.irix CC=$GCC || fail SDL
+gmake $J -C $TOP/mixer12 -f Makefile.irix || fail SDL_mixer
+SDL=$TOP/sdl12/build/IRIX-gcc; MIX=$TOP/mixer12/build/IRIX-gcc
+
+echo "== launcher"
+V=$TOP/sdl12/src/video/x11
+F="-O2 -std=gnu99 -w -DXMSTRINGDEFINES -DXTSTRINGDEFINES -I$V -I$TOP/sdl12/include"
+$GCC $F -c $I/launcher/launcher.c -o $O/launcher/launcher.o &&
+$GCC $F -DSDL_VIDEO_DRIVER_X11_SGIVC=1 -c $V/SDL_x11sgivc.c -o $O/launcher/sgivc.o &&
+$GCC $O/launcher/launcher.o $O/launcher/sgivc.o -o $O/launcher/gemrb-launcher -static-libgcc \
+	-L/usr/lib32 -lXm -lXt -lXsgivc -lXext -lX11 -lc || fail launcher
+
+echo "== GemRB"
+cd $O/cmake || exit 1
+# IRIX's own X libraries have to be found before SGUG's: SGI's libGL crashes with those
+[ -f Makefile ] || cmake $R -DLAYOUT=home -DCMAKE_INSTALL_PREFIX=$PKG -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+	-DCMAKE_C_COMPILER=$GCC -DCMAKE_CXX_COMPILER=/usr/sgug/bin/g++ \
+	-DCMAKE_CXX_FLAGS="-mips4 -mtune=r10000 -include $I/irix_compat.h -ffile-prefix-map=$TOP/=" \
+	-DCMAKE_CXX_STANDARD_LIBRARIES="-lm -lc" \
+	-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH="$PKG/lib;/usr/lib32" \
+	-DSDL_BACKEND=SDL -DSDL_INCLUDE_DIR=$TOP/sdl12/include -DSDL_LIBRARY_TEMP=$SDL/libSDL.so \
+	-DSDL_INCLUDE_DIRS=$TOP/sdl12/include -DSDL_LIBRARIES=$SDL/libSDL.so \
+	-DSDL_MIXER_INCLUDE_DIR=$TOP/mixer12 -DSDL_MIXER_INCLUDE_DIRS=$TOP/mixer12 -DSDL_MIXER_LIBRARY=$MIX/libSDL_mixer.so \
+	-DPNG_LIBRARY_RELEASE=/usr/sgug/lib32/libpng.so -DPNG_PNG_INCLUDE_DIR=/usr/sgug/include \
+	"-DCMAKE_IGNORE_PATH=/usr/local/lib;/usr/local/include;/usr/local/bin" \
+	-DOPENGL_BACKEND=None -DUSE_OPENAL=OFF -DUSE_LIBVLC=OFF -DUSE_LTO=OFF -DDISABLE_WERROR=1 || { rm -f Makefile; fail cmake; }
+gmake $J || fail GemRB
+
+echo "== stage"
+S=$O/stage; rm -rf $S; mkdir -p $S/lib $S/plugins $S/licenses || exit 1
+cp gemrb/gemrb $S/ && cp $O/launcher/gemrb-launcher $S/ &&
+cp `find gemrb/plugins -name '*.so'` $S/plugins/ &&
+cp gemrb/core/libgemrb_core.so.* $SDL/libSDL-1.2.so.1 $MIX/libSDL_mixer-1.2.so.0 $S/lib/ || fail stage
+for l in libstdc++.so.6 libgcc_s.so.1 libiconv.so.2 libz.so.1.2.11 libvorbisfile.so.3 libvorbis.so.0 libogg.so.0 \
+	libpython3.7m.so.1.0 libdicl-0.1.so.0 libintl.so.8 libxml2.so.2 liblzma.so.5 libpng16.so.16 libfreetype.so.6 libbz2.so.1; do
+	cp -L /usr/sgug/lib32/$l $S/lib/$l || fail $l
+done
+( cd $R/gemrb && gtar cf - --exclude=CMakeLists.txt --exclude='*.in' --exclude=__pycache__ GUIScripts override unhardcoded ) | ( cd $S && gtar xf - ) || fail data
+python3 $I/package/python.py $S || fail python
+rm -rf $O/pytmp
+cp $I/package/README.txt $S/; cp $I/package/licenses/* $S/licenses/; cp $R/AUTHORS $S/licenses/GemRB-AUTHORS.txt
+for f in $R/LICENSES/*; do cp $f $S/licenses/GemRB-`basename $f`; done
+cp $TOP/sdl12/COPYING $S/licenses/SDL.txt; cp $TOP/mixer12/COPYING $S/licenses/SDL_mixer.txt
+chmod -R u+w $S; strip $S/gemrb $S/gemrb-launcher && strip --strip-unneeded $S/lib/* $S/plugins/* $S/python/lib-dynload/* || fail strip
+echo "BUILD OK: now platforms/irix/package/make"

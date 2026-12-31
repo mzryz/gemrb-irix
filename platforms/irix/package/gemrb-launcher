@@ -1,0 +1,6 @@
+#!/bin/ksh
+# gemrb-launcher: starts the launcher of GemRB.
+# The desktop recognizes this file by the first word above, see gemrb-launcher.ftr.
+DISPLAY=${DISPLAY:-:0}
+export DISPLAY
+exec /usr/local/games/gemrb/gemrb-launcher "$@"
