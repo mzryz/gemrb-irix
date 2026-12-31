@@ -63,6 +63,7 @@ WindowManager::WindowManager(PluginHolder<Video> vid, std::shared_ptr<GUIFactory
 	// set the buffer that always gets cleared just in case anything
 	// tries to draw
 	video->PushDrawingBuffer(HUDBuf);
+	video->RestartDrawingBuffer(); // it's cleared for each frame
 	// TODO: changing screen size should adjust window positions too
 	// TODO: how do we get notified if the Video driver changes size?
 }
@@ -630,6 +631,20 @@ void WindowManager::DrawWindows() const
 		return;
 	}
 
+	// a modal window that hides everything, like the chapter texts: draw only that
+	Window* const coverWin = ModalWindow();
+	VideoBufferPtr coverBuffer;
+	if (coverWin && coverWin->IsVisible() && coverWin->Frame().Intersect(screen) == screen) {
+		coverBuffer = coverWin->DrawWithoutComposition();
+		if (coverBuffer->IsOpaque()) {
+			video->PushDrawingBuffer(HUDBuf);
+			video->BlitVideoBuffer(coverBuffer, Point(), BlitFlags::BLENDED);
+			DrawMouse();
+			video->SetScreenClip(nullptr);
+			return;
+		}
+	}
+
 	// draw the game window now (beneath everything else); it's not part of the windows collection
 	if (gameWin->IsVisible()) {
 		auto gameControl = core->GetGameControl();
@@ -701,7 +716,7 @@ void WindowManager::DrawWindows() const
 			}
 			video->DrawRect(screen, ColorBlack, true, frame_flags);
 		}
-		auto& modalBuffer = modalWin->DrawWithoutComposition();
+		const VideoBufferPtr modalBuffer = coverBuffer ? coverBuffer : modalWin->DrawWithoutComposition();
 		video->BlitVideoBuffer(modalBuffer, Point(), BlitFlags::BLENDED);
 	}
 

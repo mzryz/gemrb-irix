@@ -14,6 +14,9 @@
 
 #include "Polygon.h"
 #include "SDLPixelIterator.h"
+#if !SDL_VERSION_ATLEAST(1, 3, 0)
+	#include "SDLFastBlit.h"
+#endif
 
 #include "Logging/Logging.h"
 
@@ -189,6 +192,9 @@ void DrawHLineSurface(SDL_Surface* dst, Point p, int x2, const Region& clip, con
 	if (SHADE != SHADER::NONE) {
 		Region r = Region::RegionFromPoints(p, Point(x2, p.y));
 		r.h = 1;
+#if !SDL_VERSION_ATLEAST(1, 3, 0)
+		if (FastFill<SHADE>(dst, r.Intersect(clip), color)) return;
+#endif
 		auto dstit = MakeSDLPixelIterator(dst, r.Intersect(clip));
 		auto dstend = SDLPixelIterator::end(dstit);
 
@@ -233,6 +239,9 @@ inline void DrawVLineSurface(SDL_Surface* dst, Point p, int y2, const Region& cl
 
 	Region r = Region::RegionFromPoints(p, Point(p.x, y2));
 	r.w = 1;
+#if !SDL_VERSION_ATLEAST(1, 3, 0)
+	if (FastFill<SHADE>(dst, r.Intersect(clip), color)) return;
+#endif
 	auto dstit = MakeSDLPixelIterator(dst, r.Intersect(clip));
 	auto dstend = SDLPixelIterator::end(dstit);
 

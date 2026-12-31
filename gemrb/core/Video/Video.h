@@ -45,6 +45,10 @@ public:
 	virtual void CopyPixels(const Region& bufDest, const void* pixelBuf, const int* pitch = NULL, ...) = 0;
 
 	virtual bool RenderOnDisplay(void* display) const = 0;
+
+	// true if nothing below the buffer can be seen; only for drivers where finding
+	// out is cheaper than drawing what is below
+	virtual bool IsOpaque() const { return false; }
 };
 
 using VideoBufferPtr = std::shared_ptr<VideoBuffer>;
@@ -130,6 +134,9 @@ public:
 	void PushDrawingBuffer(const VideoBufferPtr&);
 	void PopDrawingBuffer();
 	void SetStencilBuffer(const VideoBufferPtr&);
+	/** Everything in the current drawing buffer gets drawn anew from here on. Drivers
+	 * may then keep the drawing commands instead of a picture. */
+	virtual void RestartDrawingBuffer() {}
 	/** Grabs and releases mouse cursor within GemRB window */
 	virtual bool ToggleGrabInput() = 0;
 	virtual void CaptureMouse(bool enabled) = 0;

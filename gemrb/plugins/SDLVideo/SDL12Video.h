@@ -10,10 +10,15 @@
 #include "SDLSurfaceDrawing.h"
 #include "SDLVideo.h"
 
+#include <cstring>
+#include <vector>
+
 namespace GemRB {
 
+struct StencilInfo;
+
 class SDL12VideoDriver : public SDLVideoDriver {
-private:
+protected: // for GL11VideoDriver
 	SDL_Surface* disp;
 	bool inTextInput;
 	SDL_Joystick* gameController = nullptr;
@@ -44,7 +49,8 @@ public:
 	void BlitVideoBuffer(const VideoBufferPtr& buf, const Point& p, BlitFlags flags,
 			     Color tint = Color()) override;
 
-private:
+protected:
+	Holder<Sprite2D> CreateSprite(const Region& rgn, void* pixels, const PixelFormat& fmt) override;
 	VideoBuffer* NewVideoBuffer(const Region& rgn, BufferFormat fmt) override;
 
 	int CreateSDLDisplay(const char* title, bool vsync) override;
@@ -56,7 +62,7 @@ private:
 	SDLVideoDriver::vid_buf_t* CurrentRenderBuffer() const override;
 	SDLVideoDriver::vid_buf_t* CurrentStencilBuffer() const override;
 
-	IAlphaIterator* StencilIterator(BlitFlags flags, Region dst) const;
+	StencilInfo CurrentStencil(BlitFlags flags, Region dst) const;
 
 	int ProcessEvent(const SDL_Event& event) override;
 
@@ -67,7 +73,8 @@ private:
 
 	void BlitSpriteNativeClipped(const sprite_t* spr, const Region& src, const Region& dst, BlitFlags flags, Color tint);
 	void BlitSpriteNativeClipped(SDL_Surface* surf, SDL_Rect* src, SDL_Rect* dst, BlitFlags flags, Color tint);
-	void BlitWithPipeline(SDLPixelIterator& src, SDLPixelIterator& dst, IAlphaIterator* maskit, BlitFlags flags, Color tint);
+	void BlitWithPipeline(SDL_Surface* srcSurf, const Region& srect, SDL_Surface* dstSurf, const Region& drect,
+			      const StencilInfo& stencil, BlitFlags flags, Color tint);
 	void BlitVideoBufferFully(const VideoBufferPtr& buf, BlitFlags flags, Color tint = Color()) override;
 
 	void DrawSDLPoints(const std::vector<SDL_Point>& points, const SDL_Color& color, BlitFlags flags) override;
@@ -85,6 +92,8 @@ private:
 
 class SDLSurfaceVideoBuffer : public VideoBuffer {
 	SDL_Surface* buffer;
+	// lines with something in them, when nothing was drawn since rendering
+	mutable std::vector<uint8_t> usedRows;
 
 public:
 	SDLSurfaceVideoBuffer(SDL_Surface* surf, const Point& p)
@@ -104,6 +113,14 @@ public:
 	void Clear(const Region& rgn) override
 	{
 		SDL_Rect r = RectFromRegion(rgn);
+		if (int(usedRows.size()) == buffer->h && rgn.x == 0 && rgn.y == 0 && rgn.w == buffer->w && rgn.h == buffer->h) {
+			for (int y = 0; y < buffer->h; ++y) {
+				if (usedRows[y]) memset(static_cast<uint8_t*>(buffer->pixels) + y * buffer->pitch, 0, buffer->w * 4);
+			}
+			usedRows.clear();
+			return;
+		}
+		usedRows.clear();
 		if (buffer->flags & SDL_SRCCOLORKEY) {
 			SDL_FillRect(buffer, &r, buffer->format->colorkey);
 		} else {
@@ -111,22 +128,35 @@ public:
 		}
 	}
 
+	// whoever asks for it may draw
 	SDL_Surface* Surface()
 	{
+		usedRows.clear();
 		return buffer;
 	}
 
 	bool RenderOnDisplay(void* display) const override
 	{
 		SDL_Surface* sdldisplay = static_cast<SDL_Surface*>(display);
+		if (!SDL_MUSTLOCK(sdldisplay) || SDL_LockSurface(sdldisplay) == 0) {
+			const bool done = FastOverlay(buffer, sdldisplay, rect.origin, usedRows);
+			if (SDL_MUSTLOCK(sdldisplay)) SDL_UnlockSurface(sdldisplay);
+			if (done) return true;
+		}
 		SDL_Rect dst = RectFromRegion(rect);
 		SDL_BlitSurface(buffer, NULL, sdldisplay, &dst);
 		return true;
 	}
 
+	bool IsOpaque() const override
+	{
+		return FastIsOpaque(buffer);
+	}
+
 	void CopyPixels(const Region& bufDest, const void* pixelBuf, const int* pitch = NULL, ...) override
 	{
 		SDL_Surface* sprite = NULL;
+		usedRows.clear();
 
 		// we can safely const_cast pixelBuf because the surface is destroyed before return and we dont alter it
 

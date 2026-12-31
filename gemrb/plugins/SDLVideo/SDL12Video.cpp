@@ -7,6 +7,7 @@
 #include "Game.h"
 #include "Interface.h"
 #include "SDL12GamepadMappings.h"
+#include "SDLFastBlit.h"
 #include "SDLSpriteRendererRLE.h"
 #include "SDLSurfaceSprite2D.h"
 
@@ -77,6 +78,16 @@ int SDL12VideoDriver::CreateSDLDisplay(const char* title, bool vsync)
 	return GEM_OK;
 }
 
+Holder<Sprite2D> SDL12VideoDriver::CreateSprite(const Region& rgn, void* pixels, const PixelFormat& fmt)
+{
+	// bring true colour pictures into the display's colour order once, not each time they are drawn
+	PixelFormat native = fmt;
+	if (disp && pixels && FastToDisplayOrder(static_cast<uint32_t*>(pixels), rgn.w * rgn.h, native, disp->format)) {
+		return SDLVideoDriver::CreateSprite(rgn, pixels, native);
+	}
+	return SDLVideoDriver::CreateSprite(rgn, pixels, fmt);
+}
+
 VideoBuffer* SDL12VideoDriver::NewVideoBuffer(const Region& r, BufferFormat fmt)
 {
 	if (fmt == BufferFormat::YV12) {
@@ -106,45 +117,33 @@ VideoBuffer* SDL12VideoDriver::NewVideoBuffer(const Region& r, BufferFormat fmt)
 	}
 }
 
-IAlphaIterator* SDL12VideoDriver::StencilIterator(BlitFlags flags, Region maskclip) const
+StencilInfo SDL12VideoDriver::CurrentStencil(BlitFlags flags, Region maskclip) const
 {
-	struct SurfaceAlphaIterator : RGBAChannelIterator {
-		SDLPixelIteratorWrapper wrap;
-
-		SurfaceAlphaIterator(SDL_Surface* surface, const Region& clip, Uint32 mask, Uint8 shift,
-				     IPixelIterator::Direction x, IPixelIterator::Direction y)
-			: RGBAChannelIterator(wrap.it, mask, shift), wrap(MakeSDLPixelIterator(surface, x, y, clip)) {}
-	}* maskit = nullptr;
-
+	StencilInfo info;
 	if (flags & BlitFlags::STENCIL_MASK) {
-		SDL_Surface* maskSurf = CurrentStencilBuffer();
-		SDL_PixelFormat* fmt = maskSurf->format;
+		info.surf = CurrentStencilBuffer();
+		const SDL_PixelFormat* fmt = info.surf->format;
 
-		Uint32 mask = 0;
-		Uint8 shift = 0;
 		if (flags & BlitFlags::STENCIL_RED) {
-			mask = fmt->Rmask;
-			shift = fmt->Rshift;
+			info.mask = fmt->Rmask;
+			info.shift = fmt->Rshift;
 		} else if (flags & BlitFlags::STENCIL_GREEN) {
-			mask = fmt->Gmask;
-			shift = fmt->Gshift;
+			info.mask = fmt->Gmask;
+			info.shift = fmt->Gshift;
 		} else if (flags & BlitFlags::STENCIL_BLUE) {
-			mask = fmt->Bmask;
-			shift = fmt->Bshift;
+			info.mask = fmt->Bmask;
+			info.shift = fmt->Bshift;
 		} else {
-			mask = fmt->Amask;
-			shift = fmt->Ashift;
+			info.mask = fmt->Amask;
+			info.shift = fmt->Ashift;
 		}
 
 		const Point& stencilOrigin = stencilBuffer->Origin();
 		maskclip.x -= stencilOrigin.x;
 		maskclip.y -= stencilOrigin.y;
-		IPixelIterator::Direction xdir = (flags & BlitFlags::MIRRORX) ? IPixelIterator::Reverse : IPixelIterator::Forward;
-		IPixelIterator::Direction ydir = (flags & BlitFlags::MIRRORY) ? IPixelIterator::Reverse : IPixelIterator::Forward;
-		maskit = new SurfaceAlphaIterator(maskSurf, maskclip, mask, shift, xdir, ydir);
+		info.clip = maskclip;
 	}
-
-	return maskit;
+	return info;
 }
 
 void SDL12VideoDriver::BlitSpriteRLEClipped(const Holder<Sprite2D>& spr, const Region& src, const Region& dst,
@@ -177,7 +176,7 @@ void SDL12VideoDriver::BlitSpriteRLEClipped(const Holder<Sprite2D>& spr, const R
 	Holder<Palette> palette = spr->GetPalette();
 	SDL_Surface* currentBuf = CurrentRenderBuffer();
 
-	IAlphaIterator* maskit = StencilIterator(flags, dst);
+	const StencilInfo stencil = CurrentStencil(flags, dst);
 
 	// remove already handled flags and incompatible combinations
 	unsigned int remflags = flags & ~(BlitFlags::BLENDED | BlitFlags::MIRRORX | BlitFlags::MIRRORY | BlitFlags::STENCIL_MASK);
@@ -187,13 +186,13 @@ void SDL12VideoDriver::BlitSpriteRLEClipped(const Holder<Sprite2D>& spr, const R
 
 	if (remflags == BlitFlags::COLOR_MOD && tint.a == 255) {
 		SRTinter_Tint<true, true> tinter(tint);
-		BlitSpriteRLE<SRBlender_Alpha>(spr, src, currentBuf, dst, maskit, flags, tinter);
+		BlitSpriteRLE<SRBlender_Alpha>(spr, src, currentBuf, dst, stencil, flags, tinter);
 	} else if (remflags == BlitFlags::HALFTRANS) {
 		SRTinter_NoTint<false> tinter;
-		BlitSpriteRLE<SRBlender_HalfAlpha>(spr, src, currentBuf, dst, maskit, flags, tinter);
+		BlitSpriteRLE<SRBlender_HalfAlpha>(spr, src, currentBuf, dst, stencil, flags, tinter);
 	} else if (remflags == 0 && palette->HasAlpha() == false) {
 		SRTinter_NoTint<false> tinter;
-		BlitSpriteRLE<SRBlender_Alpha>(spr, src, currentBuf, dst, maskit, flags, tinter);
+		BlitSpriteRLE<SRBlender_Alpha>(spr, src, currentBuf, dst, stencil, flags, tinter);
 	} else {
 		// handling the following effects with conditionals:
 		// halftrans
@@ -214,23 +213,21 @@ void SDL12VideoDriver::BlitSpriteRLEClipped(const Holder<Sprite2D>& spr, const R
 		if (palette->HasAlpha()) {
 			if (remflags & BlitFlags::COLOR_MOD) {
 				SRTinter_Flags<true> tinter(tint);
-				BlitSpriteRLE<SRBlender_Alpha>(spr, src, currentBuf, dst, maskit, flags, tinter);
+				BlitSpriteRLE<SRBlender_Alpha>(spr, src, currentBuf, dst, stencil, flags, tinter);
 			} else {
 				SRTinter_FlagsNoTint<true> tinter;
-				BlitSpriteRLE<SRBlender_Alpha>(spr, src, currentBuf, dst, maskit, flags, tinter);
+				BlitSpriteRLE<SRBlender_Alpha>(spr, src, currentBuf, dst, stencil, flags, tinter);
 			}
 		} else {
 			if (remflags & BlitFlags::COLOR_MOD) {
 				SRTinter_Flags<false> tinter(tint);
-				BlitSpriteRLE<SRBlender_Alpha>(spr, src, currentBuf, dst, maskit, flags, tinter);
+				BlitSpriteRLE<SRBlender_Alpha>(spr, src, currentBuf, dst, stencil, flags, tinter);
 			} else {
 				SRTinter_FlagsNoTint<false> tinter;
-				BlitSpriteRLE<SRBlender_Alpha>(spr, src, currentBuf, dst, maskit, flags, tinter);
+				BlitSpriteRLE<SRBlender_Alpha>(spr, src, currentBuf, dst, stencil, flags, tinter);
 			}
 		}
 	}
-
-	delete maskit;
 }
 
 void SDL12VideoDriver::BlitSpriteNativeClipped(const sprite_t* spr, const Region& srect, const Region& drect, BlitFlags flags, const SDL_Color* tint)
@@ -277,25 +274,17 @@ void SDL12VideoDriver::BlitSpriteNativeClipped(const sprite_t* spr, const Region
 	// remove already handled flags and incompatible combinations
 	if (flags & BlitFlags::GREY) flags &= ~BlitFlags::SEPIA;
 
-	IAlphaIterator* maskIt = StencilIterator(flags, drect);
+	const StencilInfo stencil = CurrentStencil(flags, drect);
 
 	SDL_Surface* surf = spr->GetSurface();
-	bool nativeBlit = (flags & ~(BlitFlags::HALFTRANS | BlitFlags::ALPHA_MOD | BlitFlags::BLENDED)) == 0 && maskIt == nullptr && ((surf->flags & SDL_SRCCOLORKEY) != 0 || (flags & BlitFlags::BLENDED) == 0);
+	bool nativeBlit = (flags & ~(BlitFlags::HALFTRANS | BlitFlags::ALPHA_MOD | BlitFlags::BLENDED)) == 0 && stencil.surf == nullptr && ((surf->flags & SDL_SRCCOLORKEY) != 0 || (flags & BlitFlags::BLENDED) == 0);
 	if (nativeBlit) {
 		SDL_Rect s = RectFromRegion(srect);
 		SDL_Rect d = RectFromRegion(drect);
 		BlitSpriteNativeClipped(surf, &s, &d, flags, tint);
 	} else {
-		SDLPixelIterator::Direction xdir = (flags & BlitFlags::MIRRORX) ? SDLPixelIterator::Reverse : SDLPixelIterator::Forward;
-		SDLPixelIterator::Direction ydir = (flags & BlitFlags::MIRRORY) ? SDLPixelIterator::Reverse : SDLPixelIterator::Forward;
-
-		auto src = MakeSDLPixelIterator(surf, xdir, ydir, srect);
-		auto dst = MakeSDLPixelIterator(CurrentRenderBuffer(), SDLPixelIterator::Forward, SDLPixelIterator::Forward, drect);
-
-		BlitWithPipeline(src, dst, maskIt, flags, tint);
+		BlitWithPipeline(surf, srect, CurrentRenderBuffer(), drect, stencil, flags, tint);
 	}
-
-	delete maskIt;
 }
 
 void SDL12VideoDriver::BlitSpriteNativeClipped(SDL_Surface* surf, SDL_Rect* src, SDL_Rect* dst, BlitFlags flags, Color tint)
@@ -307,6 +296,10 @@ void SDL12VideoDriver::BlitSpriteNativeClipped(SDL_Surface* surf, SDL_Rect* src,
 	//     The source is alpha-blended with the destination, using the alpha channel. SDL_SRCCOLORKEY and the per-surface alpha are ignored.
 	// RGBA->RGB without SDL_SRCALPHA
 	//     The RGB data is copied from the source. The source alpha channel and the per-surface alpha value are ignored.
+
+	if (!(flags & BlitFlags::BLENDED) && FastCopyPaletted(surf, *src, CurrentRenderBuffer(), *dst)) return;
+	const bool faded = (flags & BlitFlags::BLENDED) && (flags & (BlitFlags::ALPHA_MOD | BlitFlags::HALFTRANS));
+	if (!faded && FastCopy32(surf, *src, CurrentRenderBuffer(), *dst)) return;
 
 	Uint8 alpha = SDL_ALPHA_OPAQUE;
 	if (flags & BlitFlags::ALPHA_MOD) {
@@ -326,7 +319,8 @@ void SDL12VideoDriver::BlitSpriteNativeClipped(SDL_Surface* surf, SDL_Rect* src,
 	SDL_LowerBlit(surf, src, CurrentRenderBuffer(), dst);
 }
 
-void SDL12VideoDriver::BlitWithPipeline(SDLPixelIterator& src, SDLPixelIterator& dst, IAlphaIterator* maskIt, BlitFlags flags, Color tint)
+void SDL12VideoDriver::BlitWithPipeline(SDL_Surface* srcSurf, const Region& srect, SDL_Surface* dstSurf, const Region& drect,
+					const StencilInfo& stencil, BlitFlags flags, Color tint)
 {
 	bool halftrans = flags & BlitFlags::HALFTRANS;
 	if (halftrans && (flags ^ BlitFlags::HALFTRANS)) { // other flags are set too
@@ -356,6 +350,21 @@ void SDL12VideoDriver::BlitWithPipeline(SDLPixelIterator& src, SDLPixelIterator&
 		BlendFn = ShaderSrc;
 	}
 
+	const bool mirrorX = bool(flags & BlitFlags::MIRRORX);
+	const bool mirrorY = bool(flags & BlitFlags::MIRRORY);
+	const bool tinted = bool(flags & (BlitFlags::COLOR_MOD | BlitFlags::ALPHA_MOD));
+	const SHADER shade = (flags & BlitFlags::GREY) ? SHADER::GREYSCALE : ((flags & BlitFlags::SEPIA) ? SHADER::SEPIA : SHADER::NONE);
+	FastBlitJob job { srcSurf, srect, dstSurf, drect, mirrorX, mirrorY, stencil, tint, 0, BlendFn };
+	if (FastBlit(job, shade, tinted)) return;
+
+	SDLPixelIterator::Direction xdir = mirrorX ? SDLPixelIterator::Reverse : SDLPixelIterator::Forward;
+	SDLPixelIterator::Direction ydir = mirrorY ? SDLPixelIterator::Reverse : SDLPixelIterator::Forward;
+	auto srcWrap = MakeSDLPixelIterator(srcSurf, xdir, ydir, srect);
+	auto dstWrap = MakeSDLPixelIterator(dstSurf, SDLPixelIterator::Forward, SDLPixelIterator::Forward, drect);
+	SDLPixelIterator& src = srcWrap;
+	SDLPixelIterator& dst = dstWrap;
+	IAlphaIterator* maskIt = NewStencilIterator(flags, stencil);
+
 	if (flags & (BlitFlags::COLOR_MOD | BlitFlags::ALPHA_MOD)) {
 		if (flags & BlitFlags::GREY) {
 			RGBBlendingPipeline<SHADER::GREYSCALE, true> blender(tint, BlendFn);
@@ -377,6 +386,8 @@ void SDL12VideoDriver::BlitWithPipeline(SDLPixelIterator& src, SDLPixelIterator&
 		RGBBlendingPipeline<SHADER::NONE, true> blender(BlendFn);
 		BlitBlendedRect(src, dst, blender, maskIt);
 	}
+
+	delete maskIt;
 }
 
 void SDL12VideoDriver::BlitVideoBuffer(const VideoBufferPtr& buf, const Point& p, BlitFlags flags, Color tint)
@@ -395,13 +406,7 @@ void SDL12VideoDriver::BlitVideoBuffer(const VideoBufferPtr& buf, const Point& p
 		const Region& srect = { Point(), r.size };
 		const Region& drect = { origin, r.size };
 
-		SDLPixelIterator::Direction xdir = (flags & BlitFlags::MIRRORX) ? SDLPixelIterator::Reverse : SDLPixelIterator::Forward;
-		SDLPixelIterator::Direction ydir = (flags & BlitFlags::MIRRORY) ? SDLPixelIterator::Reverse : SDLPixelIterator::Forward;
-
-		auto src = MakeSDLPixelIterator(surface, xdir, ydir, srect);
-		auto dst = MakeSDLPixelIterator(CurrentRenderBuffer(), SDLPixelIterator::Forward, SDLPixelIterator::Forward, drect);
-
-		BlitWithPipeline(src, dst, nullptr, flags, tint);
+		BlitWithPipeline(surface, srect, CurrentRenderBuffer(), drect, StencilInfo(), flags, tint);
 	}
 }
 
@@ -431,13 +436,7 @@ void SDL12VideoDriver::BlitVideoBufferFully(const VideoBufferPtr& buf, BlitFlags
 	if (nativeBlit) {
 		BlitSpriteNativeClipped(surface, &sRegion, &dRegion, flags, tint);
 	} else {
-		SDLPixelIterator::Direction xdir = (flags & BlitFlags::MIRRORX) ? SDLPixelIterator::Reverse : SDLPixelIterator::Forward;
-		SDLPixelIterator::Direction ydir = (flags & BlitFlags::MIRRORY) ? SDLPixelIterator::Reverse : SDLPixelIterator::Forward;
-
-		auto src = MakeSDLPixelIterator(surface, xdir, ydir, sRect);
-		auto dst = MakeSDLPixelIterator(CurrentRenderBuffer(), SDLPixelIterator::Forward, SDLPixelIterator::Forward, dRect);
-
-		BlitWithPipeline(src, dst, nullptr, flags, tint);
+		BlitWithPipeline(surface, sRect, CurrentRenderBuffer(), dRect, StencilInfo(), flags, tint);
 	}
 }
 
@@ -520,6 +519,7 @@ void SDL12VideoDriver::DrawRectImp(const Region& rgn, const Color& color, bool f
 			const static OneMinusSrcA<false, false> blender;
 
 			Region clippedrgn = ClippedDrawingRect(rgn);
+			if (FastFill<SHADER::BLEND>(currentBuf, clippedrgn, color)) return;
 			auto dstit = MakeSDLPixelIterator(currentBuf, clippedrgn);
 			auto dstend = SDLPixelIterator::end(dstit);
 			ColorFill(color, dstit, dstend, blender);
