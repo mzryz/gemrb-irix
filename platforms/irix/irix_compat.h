@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // Functions that IRIX 6.5 lacks. The compiler includes this before everything
-// else (-include), see platforms/irix/README.
+// else (-include), see README.md.
 
 #ifndef IRIX_COMPAT_H
 #define IRIX_COMPAT_H

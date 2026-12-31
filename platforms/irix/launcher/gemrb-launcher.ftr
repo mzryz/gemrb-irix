@@ -1,0 +1,15 @@
+# How the desktop shows and opens the start command of the GemRB launcher.
+# It goes by the start of the script, as the link in the Icon Catalog has another name.
+TYPE gemrbLauncherExecutable
+	SUPERTYPE	Executable
+	MATCH		(mode & 0111) != 0 && string(11,17) == "# gemrb-launcher:";
+	LEGEND		GemRB game launcher
+	CMD OPEN	/usr/local/bin/gemrb-launcher
+	ICON {
+		if (opened) {
+			include("../iconlib/generic.exec.open.fti");
+		} else {
+			include("../iconlib/generic.exec.closed.fti");
+		}
+		include("iconlib/gemrb-launcher.fti");
+	}
