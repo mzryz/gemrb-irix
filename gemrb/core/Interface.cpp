@@ -2353,9 +2353,8 @@ bool Interface::InitializeVarsWithINI(const path_t& iniFileName)
 	if (!overrides->GetKeyAsInt("Config", "Sound", 1))
 		config.AudioDriverName = "null";
 
-	if (overrides->GetKeyAsInt("Game Options", "Cheats", 1)) {
-		EnableCheatKeys(1);
-	}
+	// Cheats=0 or 1 in GemRB.cfg has priority here too
+	EnableCheatKeys(vars.Get("Cheats", overrides->GetKeyAsInt("Game Options", "Cheats", 1)));
 
 	if (vars.Get("GUIEnhancements", 0xffff) == 0xffff) { // populate with deprecated key if any
 		vars.Set("GUIEnhancements", config.GUIEnhancements);
