@@ -14,8 +14,19 @@ std::recursive_mutex ChannelManager::stateMutex = {};
 bool ChannelManager::initialized = false;
 std::unordered_map<int, uint64_t> ChannelManager::channelMap = {};
 
+// SDL_mixer calls finishedCallback with the audio lock held, so whoever needs both
+// has to take the audio lock before stateMutex: in the other order the game and the
+// audio thread can end up waiting for each other forever.
+struct AudioLock {
+	AudioLock() { SDL_LockAudio(); }
+	~AudioLock() { SDL_UnlockAudio(); }
+	AudioLock(const AudioLock&) = delete;
+	AudioLock& operator=(const AudioLock&) = delete;
+};
+
 bool ChannelManager::Init(int numChannels, int numReserved)
 {
+	AudioLock audioLock;
 	std::unique_lock<std::recursive_mutex> lock { stateMutex };
 
 	if (initialized) {
@@ -38,6 +49,7 @@ bool ChannelManager::Init(int numChannels, int numReserved)
 
 int ChannelManager::Request(const SDLSoundSourceHandle& source, int channel, Mix_Chunk* chunk, bool loop)
 {
+	AudioLock audioLock;
 	std::unique_lock<std::recursive_mutex> lock { stateMutex };
 
 	int loops = loop ? -1 : 0;
@@ -53,6 +65,7 @@ int ChannelManager::Request(const SDLSoundSourceHandle& source, int channel, Mix
 
 bool ChannelManager::IsMyChannel(const SDLSoundSourceHandle& source, int channel)
 {
+	std::unique_lock<std::recursive_mutex> lock { stateMutex };
 	auto it = channelMap.find(channel);
 
 	return it != channelMap.cend() && it->second == source.GetID();
