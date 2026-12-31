@@ -13,8 +13,7 @@ folders, says so when something goes wrong, and shows the log.
 <p align="center"><img src="platforms/irix/pictures/opengl.png" alt="Icewind Dale II on an Octane, 1024x768, drawn with OpenGL"></p>
 
 **The OpenGL driver** was written from scratch for this port. GemRB's own needs shaders, which these machines don't have.
-This one needs only OpenGL 1.1 and no extensions, so it runs on an O2 as well as on V12 graphics. **The full screen is a
-real one**: the monitor itself switches to the game's resolution, and back at the end or after a crash.
+This one needs only OpenGL 1.1 and no extensions, so it runs on an O2 as well as on V12 graphics. **The full screen works**: the monitor itself switches to the game's resolution, and back at the end or after a crash.
 
 > **This is a beta.** All four games start and play, but none has been played far. GemRB itself isn't complete either.
 > Save often, and please [report what goes wrong](https://github.com/mzryz/gemrb-irix/issues).
